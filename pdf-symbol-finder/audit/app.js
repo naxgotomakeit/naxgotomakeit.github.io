@@ -106,7 +106,7 @@ async function openDoc(data,name,z=zoom()){
   (templates.length?'List retained. Check pages to apply it.':'Drag a tight box around one symbol.'))
 }
 function openFile(file){
- if(locked||!file||!discardReview())return
+ if(locked||$('board').open||!file||!discardReview())return
  action(async()=>{
   if(report){report.invalid=true;changed()}
   if(file.size>80*1024**2)throw Error('Use a PDF under 80 MiB.')
@@ -273,6 +273,16 @@ function select(i){
  selected=i;pin=box=null;manual=false;$('add').disabled=true
  $('manual').classList.remove('on');list();paint()
 }
+function locate(r){
+ return action(async()=>{
+   if(current()!==r.page)await go(r.page,report.z)
+   pin=r;box=null;paint()
+   const v=$('viewer'),ratio=canvas.clientWidth/canvas.width
+   v.scrollTo(r.x*zoom()*ratio-v.clientWidth/2,r.y*zoom()*ratio-v.clientHeight/2)
+   if(innerWidth<970)v.scrollIntoView({block:'center'})
+  })
+}
+const batches=new WeakMap()
 function list(){
  $('list').replaceChildren()
  if(!templates.length)$('list').append(make('div','No symbols yet. Add up to 10.','bar'))
@@ -303,6 +313,10 @@ function list(){
  sync()
  if(!usable())return
  const candidates=report.items[selected]
+ const n=pending(selected)
+ $('compare').hidden=!n
+ $('compare').textContent='Compare '+n+' →'
+ $('revert').hidden=!batches.get(candidates)?.length
  $('counts').textContent=templates[selected].name+' · '+kept(selected).length+' kept · '+pending(selected)+' to review · '+candidates.filter(r=>r.removed).length+' excluded'
  $('hits').replaceChildren()
  for(const r of candidates){
@@ -312,17 +326,11 @@ function list(){
    preview.src=r.preview;preview.alt='Candidate'
    line.append(preview)
   }
-  const jump=button('p. '+r.page+'　'+Math.round(r.x)+', '+Math.round(r.y)+'　'+(r.manual?'Manual':r.score.toFixed(2)),()=>action(async()=>{
-   if(current()!==r.page)await go(r.page,report.z)
-   pin=r;box=null;paint()
-   const v=$('viewer'),ratio=canvas.clientWidth/canvas.width
-   v.scrollTo(r.x*zoom()*ratio-v.clientWidth/2,r.y*zoom()*ratio-v.clientHeight/2)
-   if(innerWidth<970)v.scrollIntoView({block:'center'})
-  }),'label')
+  const jump=button('p. '+r.page+'　'+Math.round(r.x)+', '+Math.round(r.y)+'　'+(r.manual?'Manual':r.score.toFixed(2)),()=>locate(r),'label')
   if(r.pending){
    const accept=button('Keep',()=>{
     const top=$('hits').scrollTop
-    r.pending=false;r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
+    batches.delete(candidates);r.pending=false;r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
    })
    if(r.mismatch)jump.append(make('small','Detail mismatch'))
    accept.className='reviewable'
@@ -330,7 +338,7 @@ function list(){
   }else line.append(jump)
   const toggle=button(r.removed?'Restore':'×',()=>{
    const top=$('hits').scrollTop
-   r.pending=false;r.removed=!r.removed;if(!r.removed)r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
+   batches.delete(candidates);r.pending=false;r.removed=!r.removed;if(!r.removed)r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
   })
   toggle.title=r.removed?'Restore':'Exclude candidate'
   line.append(toggle);$('hits').append(line)
@@ -503,19 +511,111 @@ $('print').onclick=()=>{
  }
  window.print()
 }
-function sample(){
+function sample(review=false){
  if((doc||templates.length)&&!confirm('Replace the current drawing and list with the sample?'))return
  action(async()=>{
   note('Opening the sample…')
-  const r=await fetch('./sample.pdf')
+  const r=await fetch(review?'./review.pdf':'./sample.pdf')
   if(!r.ok)throw Error('Could not load sample.')
-  await openDoc(new Uint8Array(await r.arrayBuffer()),'Sample · Valve schedule.pdf',1)
+  await openDoc(new Uint8Array(await r.arrayBuffer()),review?'Sample · Service plan.pdf':'Sample · Valve schedule.pdf',1)
   templates=[];sampleList=true
+  if(review){
+   createTemplate('Bar with a dot',17,[136,166,48,48])
+   selected=0;$('threshold').value=95;list();await scan()
+   if(pending(0))openBoard()
+   return
+  }
   createTemplate('Actuated valve',9,[90,140,60,60])
   createTemplate('Circular marker',4,[330,140,60,60])
   createTemplate('Diamond',3,[330,290,60,60])
   selected=0;$('threshold').value=82;list();await scan()
  })
 }
-$('demo').onclick=$('sample').onclick=sample
+$('demo').onclick=$('sample').onclick=()=>sample()
+$('tryGrid').onclick=()=>sample(true)
 list();setLock(false)
+
+// Keep undo history scoped to the exact result group, even across incremental scans.
+const board=$('board')
+$('align').onclick=()=>{
+ const aligned=!board.classList.toggle('original')
+ $('align').setAttribute('aria-pressed',aligned)
+ $('align').classList.toggle('on',aligned)
+}
+function refreshReview(){
+ pin=null;list();paint();totals()
+ if(board.open)showBatch()
+}
+function undoBatch(){
+ if(!usable()||locked)return
+ const rows=batches.get(report.items[selected])?.pop()
+ if(!rows)return
+ for(const r of rows){r.pending=true;r.confirmed=false;r.removed=false}
+ refreshReview()
+}
+function openBoard(){
+ if(!usable()||!pending(selected))return
+ manual=false;$('manual').classList.remove('on')
+ $('reference').replaceChildren(image(templates[selected]))
+ $('boardTitle').textContent=templates[selected].name
+ board.showModal()
+ showBatch()
+}
+function showBatch(){
+ const group=report.items[selected],queue=group.filter(r=>r.pending)
+ const limit=innerWidth<600?4:innerWidth<850||innerHeight<720?6:12
+ const rows=queue.slice(0,limit),picked=new Set()
+ const tiles=$('tiles'),apply=$('decide')
+ $('batchInfo').textContent=kept(selected).length+' kept · '+queue.length+' left to review'
+ $('undoBatch').disabled=!batches.get(group)?.length
+ $('directions').hidden=apply.hidden=!rows.length
+ tiles.replaceChildren()
+ if(!rows.length){
+  tiles.append(make('p','Review complete for this symbol. Close to check the drawing or export.'))
+  $('done').focus()
+  return
+ }
+ function update(){
+  apply.textContent='Keep '+picked.size+' · Exclude '+(rows.length-picked.size)
+  apply.disabled=Array.from(tiles.querySelectorAll('img')).some(im=>!im.naturalWidth)
+ }
+ for(const r of rows){
+  const tile=make('div',undefined,'tile')
+  const im=make('img')
+  im.alt='Candidate at '+Math.round(r.x)+', '+Math.round(r.y)
+  im.className='turn'+r.angle;im.onload=update;im.src=r.preview
+  const label=make('span','Select')
+  const pick=button('',()=>{
+   if(picked.has(r))picked.delete(r)
+   else picked.add(r)
+   pick.setAttribute('aria-pressed',picked.has(r))
+   label.textContent=picked.has(r)?'✓ Keep':'Select'
+   update()
+  },'pick')
+  pick.setAttribute('aria-pressed','false')
+  pick.append(im,label)
+  const link=button('p. '+r.page+' · '+Math.round(100*r.score)+'%',()=>{
+   board.close();locate(r)
+  },'inspect')
+  link.title='Inspect on drawing. Unapplied selections will be cleared.'
+  tile.append(pick,link);tiles.append(tile)
+ }
+ apply.onclick=e=>{
+  if(e.detail>1)return
+  if(!usable()||group!==report.items[selected]||rows.some(r=>!r.pending))return
+  if(!batches.has(group))batches.set(group,[])
+  batches.get(group).push(rows)
+  for(const r of rows){
+   r.pending=false;r.confirmed=picked.has(r);r.removed=!r.confirmed
+  }
+  refreshReview()
+ }
+ update()
+ tiles.firstChild.firstChild.focus()
+ board.scrollTop=0
+}
+$('compare').onclick=openBoard
+$('revert').onclick=$('undoBatch').onclick=undoBatch
+$('done').onclick=()=>board.close()
+board.onclose=()=>{if(board.open)return;$('tiles').replaceChildren();$('decide').onclick=null}
+if(location.search==='?review')sample(true)

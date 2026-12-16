@@ -78,3 +78,29 @@ details{padding:18px 0}details p{max-width:940px}#report,[hidden]{display:none!i
 .hit img{width:44px;height:44px;object-fit:contain;border-radius:5px;margin:3px 0}
 .hit{gap:5px}
 @media(max-width:480px){.hit .label{font-size:12px}.hit{gap:3px}.hit img{width:34px;height:34px}}
+#compare,#revert{margin:4px 4px 4px 0}
+#board{width:min(900px,97vw);max-width:97vw;max-height:95dvh;border:none;border-radius:16px;padding:0;color:inherit;overscroll-behavior:contain}
+#board::backdrop{background:#091f37ac}
+#board .bar{flex-wrap:nowrap;justify-content:space-between}
+#reference img{display:block;width:68px;height:68px;object-fit:contain;border:1px solid #ced8e2;border-radius:10px}
+.caption{flex:1;min-width:0}
+#boardTitle{font-size:18px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden}
+#batchInfo{color:#526578}
+#directions{margin:0;padding:9px 14px;background:#edf4ff;color:#234875}
+#tiles{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));padding:14px 14px 0;gap:10px}
+#tiles p{grid-column:1/-1;padding:24px;background:#e6f8ef;text-align:center;color:#145b49}
+.pick,.inspect{width:100%;font-size:13px}
+.pick{display:grid;justify-items:center;gap:4px;padding:6px;border:2px solid #d9e3ed}
+.pick img{width:100%;height:clamp(68px,13vh,110px);object-fit:contain;background:white;border-radius:5px}
+.pick[aria-pressed=true]{border-color:#00735d;background:#dcfaee;color:#005042}
+.inspect{border:0;color:#345877;padding:5px 1px}
+#board .bar:last-child{border-top:1px solid #dfe8f2}
+@media(max-width:849px){#tiles{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:599px){#tiles{grid-template-columns:repeat(2,minmax(0,1fr))}#board .bar{font-size:13px;padding:10px;gap:5px}#reference img{width:52px;height:52px}#boardTitle{font-size:15px}#board button{padding:6px}#directions{font-size:13px}}
+@media print{#board{display:none}}
+.pick img{width:clamp(68px,13vh,110px);max-width:100%}
+#board:not(.original) .turn90{transform:rotate(90deg)}
+#board:not(.original) .turn180{transform:rotate(180deg)}
+#board:not(.original) .turn270{transform:rotate(270deg)}
+.inspect{text-decoration:underline;text-underline-offset:3px}
+@media(max-width:440px){#batchInfo{font-size:11px}#board .bar{padding:7px}}
