@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090f17">
+<meta name="description" content="从 500 个零件中找出 3 个异样。与本地视觉算法比一比，也可上传自己的规则阵列，在浏览器内检测。">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline' 'self'; img-src blob: data:; worker-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<title>异点实验室 · Odd One Out — Symbol Finder</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header><div class="brand"><svg viewBox="0 0 36 36" width="30" aria-hidden="true"><path d="M13 4H4V13M23 4H32V13M4 23V32H13M23 32H32V23" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="18" cy="18" r="6" fill="currentColor"/></svg>Symbol Finder <em>LAB</em></div>
+<div class="secure"><i></i> 本地计算 · 图像不上传</div>
+<a href="https://naxgotomakeit.github.io/pdf-symbol-finder/">符号搜索 ↗</a></header>
+<main>
+<div class="intro"><div><h1 id="title">500 个零件，哪 3 个不一样？</h1><p id="desc">找出方向或细节不同的零件，看看你和算法能否发现同一批异常。</p></div>
+<div class="modes"><button id="game" aria-pressed="true">找不同</button><button id="custom" aria-pressed="false">检测我的图片</button></div></div>
+<div class="layout">
+<section class="board">
+<div class="bar"><span id="batch"></span><span id="coord">—</span><button id="grid" aria-pressed="false">网格</button><button id="expand">放大 ⤢</button></div>
+<div class="viewport" id="port">
+<div id="surface"><canvas id="picture" tabindex="0" aria-label="检测阵列，方向键移动，回车选择"></canvas><canvas id="marks"></canvas></div>
+</div>
+<div class="legend"><span class="mint">我的选择</span><span class="orange">算法标记</span><span class="pink" id="miss">遗漏的异常</span><span id="note">悬停查看细节</span></div>
+</section>
+<aside>
+<section class="panel" id="tools">
+<div id="play">
+<div class="row"><strong id="phase">你的挑战</strong><time id="timer">00:00.0</time></div>
+<div class="row" id="selectors"><select id="level" aria-label="难度"><option value="25">挑战 · 500 件</option><option value="12">入门 · 96 件</option></select><button id="shuffle">↻ 换一组</button></div>
+<div id="picks"></div>
+</div>
+<div id="personal" hidden>
+<div class="row"><strong>自定义阵列</strong><button id="browse">选择图片</button></div>
+<input hidden id="file" type="file" accept="image/png,image/jpeg,image/webp">
+<p>打开或粘贴 PNG、JPG、WebP。在图上拖框圈出整片阵列，边缘保留半格间距。</p>
+<div class="row"><label>列 <input id="cols" type="number" min="1" max="80" value="25"></label><label>行 <input id="rows" type="number" min="1" max="80" value="20"></label><button id="full">全图</button></div>
+</div>
+<button class="cta" id="run">开始挑战</button>
+<button id="direct">直接看算法结果 →</button>
+<div id="status" role="status"></div>
+<div id="results" hidden>
+<div id="summary"></div>
+<div class="row"><button id="save">导出 CSV</button><button id="png">保存标注图</button><button id="share">分享题目</button></div>
+</div>
+</section>
+<section class="panel">
+<div class="row"><strong>细节对照</strong><small id="focus">—</small></div>
+<div class="zoom"><figure><canvas id="detail" width="144" height="144"></canvas><figcaption>当前格</figcaption></figure><figure><canvas id="normal" width="144" height="144"></canvas><figcaption id="ref">相邻格</figcaption></figure></div>
+<div id="info"></div><small id="spot" hidden>粉圈指示局部差异峰值，仅供定位。</small>
+<div id="rank"></div>
+</section>
+<details class="panel"><summary>算法如何判断？</summary><p>算法只接收图像像素和行列数。它将每格与这一批的典型外观比较，找出局部差异大的位置。标记数量由图像决定，分数表示相对差异，并非故障概率。</p><p>适合同一类零件占多数、排列整齐的正视图。透视、强反光、错格和多种正常款式可能误报。结果仅供人工复核。</p></details>
+</aside></div>
+<footer>ODD ONE OUT &nbsp; / &nbsp; 01 <span id="foot">合成挑战 · 不代表真实产线表现</span></footer>
+</main>
+<script src="parts.js"></script>
+<script src="engine.js"></script>
+<script src="app.js"></script>
+</body></html>
