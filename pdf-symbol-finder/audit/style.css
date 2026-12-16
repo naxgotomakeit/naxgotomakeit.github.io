@@ -113,3 +113,7 @@ details{padding:18px 0}details p{max-width:940px}#report,[hidden]{display:none!i
 .excluding #directions{background:#fff2e6;color:#883213}
 .excluding .tile small{font-weight:600}
 @media(max-width:599px){#board .find{font-size:12px}#board .inspect{min-height:30px}}
+.exports{display:grid;grid-template-columns:1fr 1fr;gap:7px;padding:14px}
+.exports strong,.exports small{grid-column:1/-1}
+.exports small{font-size:13px;color:#526578}
+.exports button{font-size:13px;padding:8px 4px}

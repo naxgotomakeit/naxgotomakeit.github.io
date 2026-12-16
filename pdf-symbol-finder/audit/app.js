@@ -1,3 +1,4 @@
+import {markIds,quantities,markedPage} from './delivery.js'
 import {signature,describe,similar} from './similar.js'
 import {checkSymbol,differs} from './quality.js'
 import * as pdf from '../pdf-5.7.js'
@@ -23,7 +24,10 @@ function usable(){return sameSettings()&&!report.invalid}
 function sync(){
  const valid=usable()
  $('results').hidden=!valid
- $('csv').disabled=$('print').disabled=locked||!valid
+ $('marked').disabled=locked||!valid||!report.pages.includes(current())
+ $('marked').textContent='Marked page '+(current()||1)+' · PNG'
+ $('marked').title=valid&&!report.pages.includes(current())?'Choose a scanned page':'All symbols on the displayed page'
+ $('quantities').disabled=$('csv').disabled=$('print').disabled=locked||!valid
  $('restore').hidden=!report||!!usable()||locked
  $('jump').hidden=!valid
  $('one').disabled=$('all').disabled=locked||!doc
@@ -494,18 +498,36 @@ $('restore').onclick=()=>action(async()=>{
 })
 const csvCell=v=>{
  let s=String(v)
- if(/^[\s]*[=+@-]/.test(s))s="'"+s
+ if(typeof v==='string'&&/^[\s]*[=+@-]/.test(s))s="'"+s
  return '"'+s.replaceAll('"','""')+'"'
+}
+function saveCSV(lines,filename){
+ download(new Blob(['\uFEFF'+lines.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv'}),filename)
+}
+$('quantities').onclick=()=>{
+ if(!usable()||locked)return
+ saveCSV(quantities($('filename').textContent,templates,report),'symbol-quantities.csv')
+}
+$('marked').onclick=()=>{
+ if(!usable()||locked||!report.pages.includes(current()))return
+ const page=current()
+ action(async()=>{
+  const sheet=markedPage(view,$('filename').textContent,templates,report,page)
+  const blob=await new Promise(resolve=>sheet.toBlob(resolve,'image/png'))
+  if(!blob)throw Error('PNG export failed. Reduce scale and rescan.')
+  download(blob,'symbol-page-'+page+'.png')
+ })
 }
 $('csv').onclick=()=>{
  if(!usable()||locked)return
- const lines=[['drawing','pages_scanned','threshold','symbol','expected_total','kept_total','status','page','x_pt','y_pt','similarity','rotation_ccw','scale']]
+ const lines=[['drawing','pages_scanned','threshold','symbol','expected_total','kept_total','status','page','x_pt','y_pt','similarity','rotation_ccw','scale','mark_id']]
  for(const [i,t] of templates.entries()){
   const prefix=[$('filename').textContent,report.pages.join(' '),report.threshold,t.name,t.qty,kept(i).length]
-  if(!report.items[i].length)lines.push([...prefix,'no_match','','','','','',''])
-  for(const r of report.items[i])lines.push([...prefix,r.pending?(r.mismatch?'check_detail':'pending_review'):(r.removed?'excluded_':'kept_')+(r.manual?'manual':r.confirmed?'confirmed':'auto'),r.page,r.x.toFixed(2),r.y.toFixed(2),r.score??'',r.angle??'',r.scale??''])
+  if(!report.items[i].length)lines.push([...prefix,'no_match','','','','','','',''])
+  const ids=markIds(report.items[i],i)
+  for(const r of report.items[i])lines.push([...prefix,r.pending?(r.mismatch?'check_detail':'pending_review'):(r.removed?'excluded_':'kept_')+(r.manual?'manual':r.confirmed?'confirmed':'auto'),r.page,r.x.toFixed(2),r.y.toFixed(2),r.score??'',r.angle??'',r.scale??'',ids.get(r)])
  }
- download(new Blob(['\uFEFF'+lines.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv'}),'symbol-audit.csv')
+ saveCSV(lines,'symbol-audit.csv')
 }
 $('print').onclick=()=>{
  if(!usable()||locked)return

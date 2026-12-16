@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self'; connect-src 'self' blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Symbol Schedule · Check PDF drawings against a list</title>
-<link rel="stylesheet" href="style.css?v=4">
+<link rel="stylesheet" href="style.css?v=5">
 <header><a href="../">◫ &nbsp; Symbol Finder</a><b> / &nbsp; SCHEDULE</b><span>● &nbsp; Files stay on this device</span></header>
 <main>
 <div class="lead"><div><h1>Count symbols in a PDF</h1>
@@ -33,11 +33,16 @@
 <label>Similarity <input type="number" min="74" max="99" value="82" id="threshold"> %</label> <small>74–99%. Higher values are stricter.</small></details>
 <button class="primary" id="scan" disabled>Check pages</button>
 
-<div id="results" hidden><div class="bar"><strong>Review</strong><button id="csv">Export CSV</button><button id="print">Print / PDF</button></div>
+<div id="results" hidden><div class="exports">
+<strong>Export results</strong><small>One row per symbol in Quantities. Pending hits are excluded.</small>
+<button id="quantities" class="primary">Quantities CSV</button><button id="csv">Hit details CSV</button>
+<button id="marked">Marked page · PNG</button><button id="print">Print / PDF</button></div>
 <div class="review"><div id="counts"></div><button id="manual">+ Add missed point</button><button id="compare" class="primary" hidden>Compare</button><button id="revert" hidden>Undo last batch</button><button id="related" hidden></button><div id="hits"></div></div></div>
 </aside>
 </div>
 <details><summary>How to use · 使用说明</summary>
+<p>Quantities CSV includes counted totals by page, expected quantity and the difference (counted minus expected). Manual additions are already counted. Hit details CSV repeats totals for traceability. Do not sum them. Match mark_id to the marked PNG for the current page. Export files together after review. IDs may change after another scan. The image includes the full page, so check for confidential content before sharing.</p>
+<p>报价核量用 Quantities CSV，每种符号一行，差额为已计入减预期。手动补点已计入，待确认项未计入。Hit details CSV 的总数重复显示，不能累加。可按 mark_id 在当前页的标记图里核对。请在同一次复核后一起导出，标记图包含整页原图，分享前请检查敏感信息。</p>
 <p>Drag around a single symbol with a small margin. Auto scan starts on release. Turn it off to build a list before scanning. For documents longer than five pages, the initial search covers just the displayed page. All selects up to 100 pages. Click Pan to scroll a zoomed drawing. Zoom changes the render resolution. Use Actual size for precise cropping. Choose the page range to exclude legends. Examples within the range count as matches. Select a symbol and click a candidate to locate it. Use × to exclude it, or add a missed point by clicking the drawing. Print a summary or export every decision.</p>
 <p>拖框后自动搜索。超过五页的文件默认只查当前页，可在 Pages 选择范围。关闭 Auto scan 可先建清单再统一扫描。点击 Pan 可在放大后滑动图纸。预期数量为所选页合计，留空仅统计。页码范围可跳过图例页。点候选项跳到对应位置，× 排除误报，Add missed point 手动补漏。Save list 下载含图形裁片和名称的 JSON，换图纸后用 Import 复用。文件可能包含敏感信息，请妥善保存。</p>
 <p>Find similar suggests other crops closer to a wrong example than to your target. Inspect the red selections before excluding them. Counted hits require an explicit selection. Manual and confirmed matches stay protected. You can also exclude a hit with × and inspect suggested repeats above the list. Suggestions stay in this scan.</p>
@@ -56,4 +61,4 @@
 <button id="back" hidden>Back to review</button> <button id="more" hidden>Next group</button><div id="tiles"></div>
 <div class="bar"><button id="undoBatch">Undo batch</button><button class="primary" id="decide"></button></div>
 </dialog><div id="report"></div>
-<script type="module" src="app.js?v=4"></script></html>
+<script type="module" src="app.js?v=5"></script></html>
