@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self'; connect-src 'self' blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'">
+<title>Symbol Schedule · Check PDF drawings against a list</title>
+<link rel="stylesheet" href="style.css">
+<header><a href="../">◫ &nbsp; Symbol Finder</a><b> / &nbsp; SCHEDULE</b><span>● &nbsp; Files stay on this device</span></header>
+<main>
+<div class="lead"><div><h1>Check a drawing set against a symbol list</h1>
+<p>Draw a box once. Count across pages. Review the evidence before you quote.</p></div>
+<div class="actions"><button id="demo">Try a two-page example</button><button class="primary" id="open">Open PDF</button></div></div>
+<input type="file" hidden id="pdf" accept="application/pdf"><input type="file" hidden id="json" accept=".json">
+<div class="layout">
+<section>
+<div class="bar"><strong id="filename">Drawing preview</strong><label>Page <select id="page" disabled><option>1</option></select></label>
+<label>Scale <select id="zoom"><option>1</option><option selected>2</option><option>3</option><option>4</option></select>×</label><button id="size">Actual size</button></div>
+<div id="viewer">
+<div id="empty"><div class="icon">⌗</div><h2>Drop your PDF here</h2><p>Or try the sample to review a quantity discrepancy.</p><button id="sample" class="primary">Run sample audit</button>
+<p>拖入图纸，框选符号，输入预期数量，跨页核对并导出结果。</p></div>
+<canvas id="canvas" width="0" height="0"></canvas></div>
+<div id="create" class="bar">
+<input type="text" id="name" placeholder="Symbol name" aria-label="Symbol name" maxlength="60">
+<input type="number" id="expected" min="0" max="999999" placeholder="Expected qty" aria-label="Expected quantity">
+<button id="add" disabled>+ Add selection</button></div>
+</section>
+<aside>
+<div class="bar"><strong>Symbol list</strong><button id="import">Import</button><button id="save" disabled>Save list</button></div>
+<div id="list"></div>
+<div class="options"><label>Pages <input id="range" placeholder="1-3, 5" aria-label="Page range"></label>
+<label>Similarity <input type="number" min="55" max="99" value="82" id="threshold"> %</label></div>
+<button class="primary" id="scan" disabled>Check pages</button><button id="stop" hidden>Cancel scan</button>
+<div id="status" role="status">Open a PDF and select a tightly cropped example of each symbol.</div>
+<div id="results" hidden><div class="bar"><strong>Review</strong><button id="csv">Export CSV</button><button id="print">Print / PDF</button></div>
+<div class="review"><div id="counts"></div><button id="manual">+ Add missed point</button><div id="hits"></div></div></div>
+</aside>
+</div>
+<details><summary>How to use · 使用说明</summary>
+<p>Drag around a symbol with a small margin, give it a name and an optional total, then add it to the list. Zoom changes the render resolution. Use Actual size for precise cropping. Choose the page range to exclude legends. Examples within the range count as matches. Select a symbol and click a candidate to locate it. Use × to exclude it, or add a missed point by clicking the drawing. Print a summary or export every decision.</p>
+<p>先框选单个符号，命名后加入清单。预期数量为所选页合计，留空仅统计。页码范围可跳过图例页。点候选项跳到对应位置，× 排除误报，Add missed point 手动补漏。Save list 下载含图形裁片和名称的 JSON，换图纸后用 Import 复用。文件可能包含敏感信息，请妥善保存。</p>
+<p>Amber candidates score up to eight percentage points below the similarity cutoff, with a 74% floor for extra suggestions. At or below 74% there are no extra suggestions. They do not count until you press Keep. Green candidates are counted automatically. CSV coordinates use PDF points from the displayed page’s top left. Counts and CSV rows are for the last completed scan.</p>
+<p>橙色候选比设定阈值最多低 8 个百分点，补充候选最低 74%，阈值不高于 74% 时不再额外补充。点击 Keep 后才计入数量。绿色候选自动计入。导出前请复核。</p>
+<p>For repeated printed symbols at comparable scales. Searches right-angle rotations and ±10% sizes. Closely related templates can count the same object twice. Scans, skew, fonts and drawing revisions can change results. A zero count means no match was found. Check manually before bidding. Use trusted PDFs only. Up to 10 templates, 100 selected pages, 12 MP per page.</p>
+<p>PDF.js and OpenCV.js run locally. <a href="../">License details</a></p>
+</details><p class="feedback">Have a drawing this misses? <a href="https://github.com/naxgotomakeit/naxgotomakeit.github.io/issues/new?title=Symbol%20schedule%20feedback">Describe it on GitHub</a> without client files or confidential details.</p>
+</main><div id="report"></div>
+<script type="module" src="app.js"></script></html>
