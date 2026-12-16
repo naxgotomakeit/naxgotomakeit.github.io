@@ -104,3 +104,12 @@ details{padding:18px 0}details p{max-width:940px}#report,[hidden]{display:none!i
 #board:not(.original) .turn270{transform:rotate(270deg)}
 .inspect{text-decoration:underline;text-underline-offset:3px}
 @media(max-width:440px){#batchInfo{font-size:11px}#board .bar{padding:7px}}
+.find,.tile small{display:block;width:100%;font-size:12px;text-align:center;padding:5px 0}
+.find{color:#8d3e18;background:#fff7ee;border-color:#f4d9bc}
+#back{margin:9px 14px 0;padding:4px 10px}
+#related{width:100%;margin-top:8px;background:#fff5e9;color:#874012}
+.excluding .pick[aria-pressed=true]{background:#fff0ec;border-color:#c8422c;color:#a22c1b}
+.excluding #decide{background:#b33725;border-color:#b33725}
+.excluding #directions{background:#fff2e6;color:#883213}
+.excluding .tile small{font-weight:600}
+@media(max-width:599px){#board .find{font-size:12px}#board .inspect{min-height:30px}}

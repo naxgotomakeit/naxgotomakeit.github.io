@@ -3,7 +3,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; script-src 'self' blob:; worker-src 'self' blob:; style-src 'self'; connect-src 'self' blob: data:; font-src blob: data:; base-uri 'none'; form-action 'none'">
 <title>Symbol Schedule · Check PDF drawings against a list</title>
-<link rel="stylesheet" href="style.css?v=3">
+<link rel="stylesheet" href="style.css?v=4">
 <header><a href="../">◫ &nbsp; Symbol Finder</a><b> / &nbsp; SCHEDULE</b><span>● &nbsp; Files stay on this device</span></header>
 <main>
 <div class="lead"><div><h1>Count symbols in a PDF</h1>
@@ -34,12 +34,14 @@
 <button class="primary" id="scan" disabled>Check pages</button>
 
 <div id="results" hidden><div class="bar"><strong>Review</strong><button id="csv">Export CSV</button><button id="print">Print / PDF</button></div>
-<div class="review"><div id="counts"></div><button id="manual">+ Add missed point</button><button id="compare" class="primary" hidden>Compare</button><button id="revert" hidden>Undo last batch</button><div id="hits"></div></div></div>
+<div class="review"><div id="counts"></div><button id="manual">+ Add missed point</button><button id="compare" class="primary" hidden>Compare</button><button id="revert" hidden>Undo last batch</button><button id="related" hidden></button><div id="hits"></div></div></div>
 </aside>
 </div>
 <details><summary>How to use · 使用说明</summary>
 <p>Drag around a single symbol with a small margin. Auto scan starts on release. Turn it off to build a list before scanning. For documents longer than five pages, the initial search covers just the displayed page. All selects up to 100 pages. Click Pan to scroll a zoomed drawing. Zoom changes the render resolution. Use Actual size for precise cropping. Choose the page range to exclude legends. Examples within the range count as matches. Select a symbol and click a candidate to locate it. Use × to exclude it, or add a missed point by clicking the drawing. Print a summary or export every decision.</p>
 <p>拖框后自动搜索。超过五页的文件默认只查当前页，可在 Pages 选择范围。关闭 Auto scan 可先建清单再统一扫描。点击 Pan 可在放大后滑动图纸。预期数量为所选页合计，留空仅统计。页码范围可跳过图例页。点候选项跳到对应位置，× 排除误报，Add missed point 手动补漏。Save list 下载含图形裁片和名称的 JSON，换图纸后用 Import 复用。文件可能包含敏感信息，请妥善保存。</p>
+<p>Find similar suggests other crops closer to a wrong example than to your target. Inspect the red selections before excluding them. Counted hits require an explicit selection. Manual and confirmed matches stay protected. You can also exclude a hit with × and inspect suggested repeats above the list. Suggestions stay in this scan.</p>
+<p>在误报下点 Find similar 可找出本次扫描中的相似图形。只有红框会被排除，已计入的候选需主动勾选，人工确认和补点不会被推荐。也可以先点 × 排除一个结果，再查看同类建议。请核对后提交。</p>
 <p>Compare shows pending crops for the selected symbol. Select every match in the batch, then check the keep and exclude counts before applying. Undo last batch reverses that group. Individual changes to a reviewed candidate clear batch undo for that symbol.</p>
 <p>点击 Compare 并排复核，Align 会将候选旋转至示例方向。选中本组要保留的图形，确认按钮上的保留和排除数量后再提交。未选中的本组图形会被排除。Undo batch 可撤销。关闭窗口不会提交当前选择。</p>
 <p>Amber includes local detail mismatches even when the overall score is high. Other amber candidates score up to eight percentage points below the similarity cutoff, with a 74% floor for extra suggestions. At 74% there are no extra suggestions. They do not count until you press Keep. Green candidates are counted automatically. CSV coordinates use PDF points from the displayed page’s top left. Counts and CSV rows are for the last completed scan.</p>
@@ -51,7 +53,7 @@
 <dialog id="board" aria-labelledby="boardTitle">
 <div class="bar"><div id="reference"></div><div class="caption"><h2 id="boardTitle">Compare symbols</h2><div id="batchInfo" aria-live="polite"></div></div><button id="align" aria-pressed="true" class="on">Align</button><button id="done">Close</button></div>
 <p id="directions">Select matches to keep. Applying excludes the other tiles in this batch. Align rotates previews to match the example. Page links open the original.</p>
-<div id="tiles"></div>
+<button id="back" hidden>Back to review</button> <button id="more" hidden>Next group</button><div id="tiles"></div>
 <div class="bar"><button id="undoBatch">Undo batch</button><button class="primary" id="decide"></button></div>
 </dialog><div id="report"></div>
-<script type="module" src="app.js?v=3"></script></html>
+<script type="module" src="app.js?v=4"></script></html>

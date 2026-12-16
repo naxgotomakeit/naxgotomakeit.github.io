@@ -1,3 +1,4 @@
+import {signature,describe,similar} from './similar.js'
 import {checkSymbol,differs} from './quality.js'
 import * as pdf from '../pdf-5.7.js'
 pdf.GlobalWorkerOptions.workerSrc='../pdf-worker-5.7.js'
@@ -54,6 +55,7 @@ function discardReview(){
   confirm('Clear manual review decisions? Export CSV first if you need them.')
 }
 function clear(){
+ $('related').onclick=null
  report=null;pin=null;manual=false
  $('report').replaceChildren();$('hits').replaceChildren()
  $('results').hidden=true;$('manual').classList.remove('on')
@@ -282,7 +284,7 @@ function locate(r){
    if(innerWidth<970)v.scrollIntoView({block:'center'})
   })
 }
-const batches=new WeakMap()
+const batches=new WeakMap(),examples=new WeakMap()
 function list(){
  $('list').replaceChildren()
  if(!templates.length)$('list').append(make('div','No symbols yet. Add up to 10.','bar'))
@@ -313,6 +315,11 @@ function list(){
  sync()
  if(!usable())return
  const candidates=report.items[selected]
+ const example=examples.get(candidates)
+ const related=example?.removed?similar(candidates,example).length:0
+ $('related').hidden=!related
+ $('related').textContent='Review '+related+' similar to last exclusion'
+ $('related').onclick=()=>openBoard(example)
  const n=pending(selected)
  $('compare').hidden=!n
  $('compare').textContent='Compare '+n+' →'
@@ -338,7 +345,9 @@ function list(){
   }else line.append(jump)
   const toggle=button(r.removed?'Restore':'×',()=>{
    const top=$('hits').scrollTop
-   batches.delete(candidates);r.pending=false;r.removed=!r.removed;if(!r.removed)r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
+   batches.delete(candidates)
+   if(!r.removed&&r.descriptor)examples.set(candidates,r)
+   r.pending=false;r.removed=!r.removed;if(!r.removed)r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
   })
   toggle.title=r.removed?'Restore':'Exclude candidate'
   line.append(toggle);$('hits').append(line)
@@ -429,6 +438,7 @@ async function scan(previous=null){
  const first=previous?templates.length-1:0
  const items=templates.map((_,i)=>previous?.items[i]||[])
  const patches=await Promise.all(templates.slice(first).map(t=>patch(t,z)))
+ for(const t of patches)t.reference=signature(t,t.width,t.height,t.width>>1,t.height>>1,0,1)
  const ctrl=new AbortController();job=ctrl.signal
  $('stop').hidden=false;$('stop').onclick=()=>ctrl.abort()
  let total=items.reduce((n,g)=>n+g.length,0)
@@ -447,8 +457,8 @@ async function scan(previous=null){
     for(const [x,y,angle,scale,score] of rows){
      const mismatch=differs(t,source,x,y,angle,scale)
      const pending=mismatch||score<threshold
-     const preview=pending?thumbnail(page,x,y,Math.max(t.width,t.height)*scale*1.2):null
-     items[i].push({preview,mismatch,pending,page:n,x:x/z,y:y/z,score,angle,scale,radius:Math.max(t.width,t.height)*scale*.68/z})
+     const preview=thumbnail(page,x,y,Math.max(t.width,t.height)*scale*1.2)
+     items[i].push({...describe(source,t,x,y,angle,scale),preview,mismatch,pending,page:n,x:x/z,y:y/z,score,angle,scale,radius:Math.max(t.width,t.height)*scale*.68/z})
     }
    }
   }
@@ -542,31 +552,45 @@ $('align').onclick=()=>{
  $('align').setAttribute('aria-pressed',aligned)
  $('align').classList.toggle('on',aligned)
 }
-function refreshReview(){
+function refreshReview(previous){
  pin=null;list();paint();totals()
- if(board.open)showBatch()
+ if(board.open)showBatch(null,previous)
 }
 function undoBatch(){
  if(!usable()||locked)return
- const rows=batches.get(report.items[selected])?.pop()
- if(!rows)return
- for(const r of rows){r.pending=true;r.confirmed=false;r.removed=false}
+ const group=report.items[selected],last=batches.get(group)?.pop()
+ if(!last)return
+ for(const {r,pending,confirmed,removed} of last.before)Object.assign(r,{pending,confirmed,removed})
+ examples.set(group,last.example)
  refreshReview()
 }
-function openBoard(){
- if(!usable()||!pending(selected))return
+function openBoard(seed=null){
+ if(!usable()||(!seed&&!pending(selected)))return
  manual=false;$('manual').classList.remove('on')
- $('reference').replaceChildren(image(templates[selected]))
- $('boardTitle').textContent=templates[selected].name
  board.showModal()
- showBatch()
+ showBatch(seed)
 }
-function showBatch(){
- const group=report.items[selected],queue=group.filter(r=>r.pending)
+function showBatch(seed=null,previous=new Set(),offset=0){
+ const group=report.items[selected]
+ const queue=seed?similar(group,seed).filter(r=>!previous.has(r)):group.filter(r=>r.pending)
+ if(seed&&!seed.removed)queue.unshift(seed)
+ board.classList.toggle('excluding',!!seed)
+ const ref=seed?make('img'):image(templates[selected])
+ if(seed){ref.src=seed.preview;ref.alt='Exclusion example';ref.className='turn'+seed.angle}
+ $('reference').replaceChildren(ref)
+ $('boardTitle').textContent=seed?'Similar exclusions':templates[selected].name
+ $('back').hidden=!seed||!pending(selected)
+ $('back').onclick=()=>showBatch(null,previous)
+ $('directions').textContent=seed?
+  'Only red tiles will be excluded. Counted hits start unchecked. Tap a tile to change it.':
+  'Select matches to keep. Applying excludes the other tiles. Use Find similar on a wrong symbol to review its repeats.'
  const limit=innerWidth<600?4:innerWidth<850||innerHeight<720?6:12
- const rows=queue.slice(0,limit),picked=new Set()
+ const rows=queue.slice(offset,offset+limit)
+ $('more').hidden=!seed||queue.length<=limit
+ $('more').onclick=()=>showBatch(seed,previous,offset+limit>=queue.length?0:offset+limit)
+ const picked=new Set(rows.filter(r=>seed?r.pending:previous.has(r)))
  const tiles=$('tiles'),apply=$('decide')
- $('batchInfo').textContent=kept(selected).length+' kept · '+queue.length+' left to review'
+ $('batchInfo').textContent=seed?(offset+1)+'–'+(offset+rows.length)+' of '+queue.length:kept(selected).length+' kept · '+queue.length+' left to review'
  $('undoBatch').disabled=!batches.get(group)?.length
  $('directions').hidden=apply.hidden=!rows.length
  tiles.replaceChildren()
@@ -576,46 +600,67 @@ function showBatch(){
   return
  }
  function update(){
-  apply.textContent='Keep '+picked.size+' · Exclude '+(rows.length-picked.size)
-  apply.disabled=Array.from(tiles.querySelectorAll('img')).some(im=>!im.naturalWidth)
+  apply.textContent=seed?'Exclude '+picked.size:'Keep '+picked.size+' · Exclude '+(rows.length-picked.size)
+  apply.disabled=(seed&&!picked.size)||Array.from(tiles.querySelectorAll('img')).some(im=>!im.naturalWidth)
  }
  for(const r of rows){
   const tile=make('div',undefined,'tile')
   const im=make('img')
   im.alt='Candidate at '+Math.round(r.x)+', '+Math.round(r.y)
   im.className='turn'+r.angle;im.onload=update;im.src=r.preview
-  const label=make('span','Select')
+  const label=make('span')
+  let find
+  function mark(){
+   if(find)find.disabled=picked.has(r)||!find.hasRepeats
+   pick.setAttribute('aria-pressed',picked.has(r))
+   label.textContent=seed?(picked.has(r)?'× Exclude':'Skip'):(picked.has(r)?'✓ Keep':'Select')
+  }
   const pick=button('',()=>{
    if(picked.has(r))picked.delete(r)
    else picked.add(r)
-   pick.setAttribute('aria-pressed',picked.has(r))
-   label.textContent=picked.has(r)?'✓ Keep':'Select'
-   update()
+   mark();update()
   },'pick')
-  pick.setAttribute('aria-pressed','false')
+  mark()
   pick.append(im,label)
   const link=button('p. '+r.page+' · '+Math.round(100*r.score)+'%',()=>{
    board.close();locate(r)
   },'inspect')
   link.title='Inspect on drawing. Unapplied selections will be cleared.'
-  tile.append(pick,link);tiles.append(tile)
+  tile.append(pick,link)
+  if(seed)tile.append(make('small',r===seed?'Example':r.pending?'Pending':'Counted'))
+  else {
+   find=button('Find similar',()=>showBatch(r,picked),'find')
+   find.hasRepeats=similar(group,r).length>0
+   mark()
+   find.title=!find.hasRepeats?'No close repeats':'Compare before excluding'
+   tile.append(find)
+  }
+  tiles.append(tile)
  }
  apply.onclick=e=>{
   if(e.detail>1)return
-  if(!usable()||group!==report.items[selected]||rows.some(r=>!r.pending))return
+  if(!usable()||group!==report.items[selected]||rows.some(r=>r.removed||r.confirmed||(!seed&&!r.pending)))return
   if(!batches.has(group))batches.set(group,[])
-  batches.get(group).push(rows)
-  for(const r of rows){
-   r.pending=false;r.confirmed=picked.has(r);r.removed=!r.confirmed
+  const changed=seed?[...picked]:rows
+  const before=changed.map(r=>({r,pending:r.pending,confirmed:r.confirmed,removed:r.removed}))
+  batches.get(group).push({before,example:examples.get(group)})
+  if(seed&&picked.has(seed))examples.set(group,seed)
+  for(const r of changed){
+   r.pending=false;r.confirmed=!seed&&picked.has(r);r.removed=!r.confirmed
   }
-  refreshReview()
+  refreshReview(seed?previous:undefined)
  }
  update()
  tiles.firstChild.firstChild.focus()
  board.scrollTop=0
 }
-$('compare').onclick=openBoard
+$('compare').onclick=()=>openBoard()
 $('revert').onclick=$('undoBatch').onclick=undoBatch
 $('done').onclick=()=>board.close()
-board.onclose=()=>{if(board.open)return;$('tiles').replaceChildren();$('decide').onclick=null}
+board.onclose=()=>{
+ if(board.open)return
+ $('tiles').replaceChildren()
+ $('reference').replaceChildren()
+ $('decide').onclick=$('more').onclick=$('back').onclick=null
+}
 if(location.search==='?review')sample(true)
