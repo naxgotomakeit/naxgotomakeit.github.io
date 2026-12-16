@@ -1,3 +1,4 @@
+import {checkSymbol,differs} from './quality.js'
 import * as pdf from '../pdf-5.7.js'
 pdf.GlobalWorkerOptions.workerSrc='../pdf-worker-5.7.js'
 const $=id=>document.getElementById(id)
@@ -8,12 +9,37 @@ const make=(tag,text,cls='')=>{
 }
 const button=(label,click,cls)=>{const b=make('button',label,cls);b.onclick=click;return b}
 const canvas=$('canvas'),c=canvas.getContext('2d')
-const note=s=>$('status').textContent=s
+function note(s,warn=false){
+ $('status').textContent=s
+ $('notice').classList.toggle('warn',warn)
+}
+function warn(s){note(s,true)}
+function sameSettings(){
+ return report && report.range===$('range').value.trim() && report.z===zoom() &&
+  report.threshold===$('threshold').valueAsNumber/100
+}
+function usable(){return sameSettings()&&!report.invalid}
+function sync(){
+ const valid=usable()
+ $('results').hidden=!valid
+ $('csv').disabled=$('print').disabled=locked||!valid
+ $('restore').hidden=!report||!!usable()||locked
+ $('jump').hidden=!valid
+ $('one').disabled=$('all').disabled=locked||!doc
+ $('cutoff').textContent=$('threshold').value+'%'
+ $('create').hidden=$('auto').checked||!doc
+ $('tools').hidden=!doc
+ $('edit').hidden=!templates.length
+ document.querySelector('aside').inert=locked
+ $('scan').textContent=report?'Recheck pages':'Check pages'
+ $('report').replaceChildren()
+}
 let doc,view,box,drag,templates=[],selected=0,report=null,pin=null,manual=false,engine,job,locked=false
 const current=()=>+$('page').value
 const zoom=()=>+$('zoom').value
 const setLock=v=>{
  locked=v
+ $('notice').classList.toggle('busy',v)
  for(const e of document.querySelectorAll('main button,main input,main select'))e.disabled=v
  if(!v){
   $('page').disabled=!doc
@@ -21,7 +47,7 @@ const setLock=v=>{
   $('scan').disabled=!doc||!templates.length
   $('add').disabled=!box||templates.length>=10
  }
- $('stop').disabled=false
+ $('stop').disabled=false;sync()
 }
 function discardReview(){
  return !report||!report.items.some(group=>group.some(r=>r.manual||r.confirmed||r.removed))||
@@ -35,7 +61,11 @@ function clear(){
 async function action(fn){
  if(locked)return
  setLock(true)
- try{await fn()}catch(e){note(e.message||String(e))}
+ try{await fn()}catch(e){
+  const message=e.name==='PasswordException'?'Locked PDF. Open an unprotected copy.':
+   e.name==='InvalidPDFException'?'Cannot open this PDF. Choose a valid drawing.':e.message||String(e)
+  warn(message)
+ }
  finally{drag=null;setLock(false)}
 }
 async function render(file,n,z){
@@ -50,23 +80,35 @@ async function render(file,n,z){
 function display(image){
  oldPage=current();oldZoom=zoom()
  view=image;box=drag=null;canvas.width=image.width;canvas.height=image.height
- $('empty').hidden=true;paint()
+ $('empty').hidden=true
+ $('viewer').scrollTo(0,0);paint()
 }
 async function openDoc(data,name,z=zoom()){
  const next=await pdf.getDocument({data,isEvalSupported:false,useWasm:false,stopAtErrors:true}).promise
  let page
- try{page=await render(next,1,z)}catch(e){await next.destroy();throw e}
+ try{
+  const first=await next.getPage(1)
+  const {width,height}=first.getViewport({scale:1})
+  while(z>.5&&width*height*z*z>12000000)z=z>1?z-1:.5
+  page=await render(next,1,z)
+ }catch(e){await next.destroy();throw e}
  doc?.destroy();doc=next;clear()
+ if(sampleList){templates=[];selected=0;sampleList=false}
+ $('canvas').classList.remove('big');$('size').textContent='Actual size';pan(false)
+ $('name').value=$('expected').value=''
  $('filename').textContent=name;$('zoom').value=z
  $('page').replaceChildren()
  for(let i=1;i<=doc.numPages;i++)$('page').add(new Option(i,i))
- $('range').value=doc.numPages===1?'1':'1-'+Math.min(doc.numPages,100)
+ follow=doc.numPages>5
+ $('range').value=doc.numPages===1||follow?'1':'1-'+doc.numPages
  display(page);list()
- note('Draw a box around a symbol or import a saved list. Check the page range before scanning.')
+ note((follow?'Long PDF · current page only. Edit Pages for a batch. ':'')+
+  (templates.length?'List retained. Check pages to apply it.':'Drag a tight box around one symbol.'))
 }
 function openFile(file){
- if(!file||!discardReview())return
+ if(locked||!file||!discardReview())return
  action(async()=>{
+  if(report){report.invalid=true;changed()}
   if(file.size>80*1024**2)throw Error('Use a PDF under 80 MiB.')
   await openDoc(new Uint8Array(await file.arrayBuffer()),file.name)
  })
@@ -75,7 +117,7 @@ $('open').onclick=()=>$('pdf').click()
 $('pdf').onchange=e=>{openFile(e.target.files[0]);e.target.value=''}
 window.ondragover=e=>e.preventDefault()
 window.ondrop=e=>{e.preventDefault();openFile(e.dataTransfer.files[0])}
-let oldPage=1,oldZoom=2
+let oldPage=1,oldZoom=1,follow=false,sampleList=false
 async function go(n,z){
  try{
   const next=await render(doc,n,z)
@@ -85,15 +127,37 @@ async function go(n,z){
 }
 for(const id of ['page','zoom'])$(id).onchange=()=>{
  if(!doc)return
- action(async()=>{pin=null;await go(current(),zoom())})
+ action(async()=>{
+  pin=null
+  await go(current(),zoom())
+  if(follow&&!templates.length)$('range').value=String(current())
+  if(report&&!usable())changed()
+  else if(report){list();totals()}
+  else note('Page '+current()+' · scan range '+$('range').value+'. Drag to select.')
+ })
 }
-$('size').onclick=()=>canvas.classList.toggle('big')
+function pan(on){
+ canvas.classList.toggle('pan',on)
+ $('pan').setAttribute('aria-pressed',on)
+ $('pan').classList.toggle('on',on)
+ $('guide').textContent=on?'Scroll · 点击 Pan 返回':'Drag to select · 拖框即查'
+}
+$('pan').onclick=()=>pan(!canvas.classList.contains('pan'))
+$('size').onclick=()=>{
+ const big=canvas.classList.toggle('big')
+ $('size').textContent=big?'Fit width':'Actual size'
+ pan(big&&innerWidth<970)
+ paint()
+}
+window.addEventListener('resize',paint)
+$('jump').onclick=()=>$('results').scrollIntoView({block:'start'})
+$('auto').onchange=()=>{box=null;paint();sync();note($('auto').checked?'Drag to count immediately.':'Drag and add templates, then check pages.')}
 function paint(){
  if(!view)return
  c.drawImage(view,0,0)
  const k=canvas.width/Math.max(1,canvas.clientWidth)
  c.lineWidth=2*k
- if(report)for(const r of report.items[selected]){
+ if(usable())for(const r of report.items[selected]){
   if(r.page!==current())continue
   const x=r.x*zoom(),y=r.y*zoom(),d=r.radius*zoom()
   c.strokeStyle=pin===r?'#175bd6':r.pending?'#e88b00':r.removed?'#ba2637':r.manual?'#7644da':'#03916d'
@@ -109,14 +173,17 @@ function point(e){
  Math.max(0,Math.min(canvas.height,Math.round((e.clientY-r.top)*canvas.height/r.height)))]
 }
 canvas.onpointerdown=e=>{
- if(locked||!view||!e.isPrimary||e.button!==0)return
+ if(locked||!view||!e.isPrimary||e.button!==0||canvas.classList.contains('pan'))return
  const [x,y]=point(e)
- if(manual){
+ if(manual&&usable()){
   if(!report.pages.includes(current()))return note('Select a page in the scanned range.')
   const t=templates[selected]
   pin={page:current(),x:x/zoom(),y:y/zoom(),manual:true,radius:Math.max(t.w,t.h)*.68/t.z}
+  if(kept(selected).some(r=>r.page===pin.page&&Math.hypot(r.x-pin.x,r.y-pin.y)<pin.radius*.35)){
+   pin=null;warn('Already counted here. Click a different location or exit manual mode.');return
+  }
   report.items[selected].push(pin);manual=false
-  $('manual').classList.remove('on');note('Manual point added.');list();paint();return
+  $('manual').classList.remove('on');list();paint();totals();return
  }
  canvas.setPointerCapture(e.pointerId);drag=[x,y];pin=box=null;$('add').disabled=true;paint()
 }
@@ -130,9 +197,10 @@ canvas.onpointerup=e=>{
  if(!drag)return
  dragRect(e);drag=null
  const [,,w,h]=box
- if(Math.min(w,h)<6||Math.max(w,h)>512){box=null;paint();return note('Choose a symbol between 6 and 512 rendered pixels per side.')}
- $('add').disabled=templates.length>=10
- note('Enter a name, optionally an expected total, then add the selection.')
+ if(Math.min(w,h)<6||Math.max(w,h)>512){box=null;paint();return warn('Drag around a symbol 6–512 pixels wide and high. Adjust scale if needed.')}
+ if(templates.length>=10)return warn('List full. Remove a template first.')
+ if($('auto').checked)action(addSelection)
+ else{$('add').disabled=false;note('Add your selection, then check pages.')}
 }
 canvas.onpointercancel=()=>{drag=box=null;paint()}
 function validate(name,qty){
@@ -145,20 +213,45 @@ function createTemplate(name,qty,rect){
  const [x,y,w,h]=rect
  const temp=make('canvas');temp.width=w;temp.height=h
  temp.getContext('2d').drawImage(view,x,y,w,h,0,0,w,h)
- const pixels=temp.getContext('2d').getImageData(0,0,w,h).data
- let low=255,high=0
- for(let i=0;i<pixels.length;i+=4){
-  const v=Math.min(pixels[i],pixels[i+1],pixels[i+2]);low=Math.min(low,v);high=Math.max(high,v)
- }
- if(high-low<4)throw Error('Please select a visible symbol.')
- templates.push({name,qty,w,h,z:zoom(),png:temp.toDataURL()})
+ checkSymbol(temp.getContext('2d').getImageData(0,0,w,h))
+ const png=temp.toDataURL()
+ if(templates.some(t=>t.png===png&&t.z===zoom()))throw Error('This symbol is already in the list.')
+ templates.push({name,qty,w,h,z:zoom(),png})
 }
-$('add').onclick=()=>action(async()=>{
- if(!box||templates.length>=10||!discardReview())return
- createTemplate($('name').value.trim(),$('expected').value===''?'':$('expected').valueAsNumber,box)
- clear();selected=templates.length-1;box=null
- $('name').value=$('expected').value='';list();paint();note('Added. Draw another box or check the selected pages.')
-})
+async function addSelection(){
+ if(!box||templates.length>=10)return
+ const auto=$('auto').checked
+ const previous=auto&&usable()?report:null
+ if(!previous&&!discardReview()){box=null;paint();return}
+ let i=templates.length+1
+ while(templates.some(t=>t.name==='Symbol '+i))i++
+ const name=(!auto&&$('name').value.trim())||'Symbol '+i
+ const qty=auto||$('expected').value===''?'':$('expected').valueAsNumber
+ try{createTemplate(name,qty,box)}
+ finally{box=null;paint()}
+ selected=templates.length-1
+ clear()
+ $('name').value=$('expected').value=''
+ list();paint()
+ if(!auto)return note('Added. Draw another box or check pages.')
+ try{await scan(previous)}
+ catch(e){
+  if(previous){
+   templates.pop();report=previous;select(0)
+  }
+  throw e
+ }
+}
+$('add').onclick=()=>action(addSelection)
+$('apply').onclick=()=>{
+ const t=templates[selected],name=$('rename').value.trim()
+ try{
+  validate(name,t.qty)
+  if(templates.some(v=>v!==t&&v.name===name))throw Error('Name already in use.')
+  t.name=name;list();note('Symbol renamed.')
+ }catch(e){warn(e.message)}
+}
+$('rename').onkeydown=e=>{if(e.key==='Enter')$('apply').click()}
 function image(t){const im=new Image();im.src=t.png;im.alt=t.name;return im}
 const kept=i=>report.items[i].filter(r=>!r.removed&&!r.pending)
 const pending=i=>report.items[i].filter(r=>r.pending).length
@@ -168,6 +261,13 @@ function summary(i){
  if(pending(i))return n+(t.qty===''?'':' / '+t.qty)+' kept · '+pending(i)+' to review'
  if(t.qty==='')return n+' kept'
  return n+' / '+t.qty+' · '+(n===t.qty?'on target':n<t.qty?(t.qty-n)+' short':(n-t.qty)+' over')
+}
+function totals(){
+ if(!usable())return
+ const review=report.items.reduce((n,g,i)=>n+pending(i),0)
+ const count=report.items.reduce((n,g,i)=>n+kept(i).length,0)
+ note('Pages '+report.range+' · '+count+' counted · '+review+' to review. '+
+   (review?'Amber items excluded until confirmed.':count?'Verify before quoting.':'No match found. Check the crop and scale.'))
 }
 function select(i){
  selected=i;pin=box=null;manual=false;$('add').disabled=true
@@ -179,26 +279,39 @@ function list(){
  templates.forEach((t,i)=>{
   const row=make('div',undefined,'item'+(selected===i?' active':''))
   const pick=button(t.name,()=>select(i),'label')
-  if(report)pick.append(make('small',summary(i),t.qty!==''&&kept(i).length!==t.qty?'bad':''))
+  if(usable())pick.append(make('small',summary(i),t.qty!==''&&kept(i).length!==t.qty?'bad':''))
   const q=make('input');q.type='number';q.min=0;q.max=999999;q.placeholder='Qty';q.value=t.qty;q.title='Expected total'
   q.onchange=()=>{
    const next=q.value===''?'':q.valueAsNumber
-   try{validate(t.name,next);t.qty=next;list()}catch(e){q.value=t.qty;note(e.message)}
+   try{
+    validate(t.name,next);t.qty=next
+    const label=pick.querySelector('small')
+    if(label){label.textContent=summary(i);label.className=next!==''&&kept(i).length!==next?'bad':''}
+   }catch(e){q.value=t.qty;warn(e.message)}
   }
   const del=button('×',()=>{
-   if(report&&!confirm('Remove this template and clear the review?'))return
-   templates.splice(i,1);clear();select(0);setLock(false);note('List updated.')
+   if(!confirm('Remove '+t.name+' and its decisions?'))return
+   templates.splice(i,1)
+   if(report)report.items.splice(i,1)
+   if(!templates.length){clear();sampleList=false}
+   select(0);setLock(false);note('List updated.')
   })
   del.title='Remove symbol'
   row.append(image(t),pick,q,del);$('list').append(row)
  })
- $('results').hidden=!report
- if(!report)return
+ $('rename').value=templates[selected]?.name||''
+ sync()
+ if(!usable())return
  const candidates=report.items[selected]
  $('counts').textContent=templates[selected].name+' · '+kept(selected).length+' kept · '+pending(selected)+' to review · '+candidates.filter(r=>r.removed).length+' excluded'
  $('hits').replaceChildren()
  for(const r of candidates){
   const line=make('div',undefined,'hit'+(r.removed?' off':''))
+  if(r.preview&&r.pending){
+   const preview=make('img')
+   preview.src=r.preview;preview.alt='Candidate'
+   line.append(preview)
+  }
   const jump=button('p. '+r.page+'　'+Math.round(r.x)+', '+Math.round(r.y)+'　'+(r.manual?'Manual':r.score.toFixed(2)),()=>action(async()=>{
    if(current()!==r.page)await go(r.page,report.z)
    pin=r;box=null;paint()
@@ -209,21 +322,23 @@ function list(){
   if(r.pending){
    const accept=button('Keep',()=>{
     const top=$('hits').scrollTop
-    r.pending=false;r.confirmed=true;pin=null;list();paint();$('hits').scrollTop=top
+    r.pending=false;r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
    })
+   if(r.mismatch)jump.append(make('small','Detail mismatch'))
    accept.className='reviewable'
    line.append(jump,accept)
   }else line.append(jump)
   const toggle=button(r.removed?'Restore':'×',()=>{
    const top=$('hits').scrollTop
-   r.pending=false;r.removed=!r.removed;if(!r.removed)r.confirmed=true;pin=null;list();paint();$('hits').scrollTop=top
+   r.pending=false;r.removed=!r.removed;if(!r.removed)r.confirmed=true;pin=null;list();paint();totals();$('hits').scrollTop=top
   })
   toggle.title=r.removed?'Restore':'Exclude candidate'
   line.append(toggle);$('hits').append(line)
  }
 }
 $('manual').onclick=()=>{
- manual=!manual;$('manual').classList.toggle('on',manual)
+ pan(false);manual=!manual;$('manual').classList.toggle('on',manual)
+ if(manual&&innerWidth<970)document.querySelector('section').scrollIntoView({block:'start'})
  note(manual?'Click the center of a missed symbol.':'Manual mode off.')
 }
 function download(data,name){
@@ -241,14 +356,17 @@ $('json').onchange=e=>{
   if(data.version!==1||!Array.isArray(data.templates)||!data.templates.length||data.templates.length>10)throw Error('Invalid list.')
   for(const {name,qty,png,w,h,z} of data.templates){
    if(typeof name!=='string'||!name.trim()||next.some(t=>t.name===name)||typeof png!=='string'||!/^data:image\/png;base64,[A-Za-z0-9+/=]+$/.test(png)||
-      ![1,2,3,4].includes(z)||![w,h].every(v=>Number.isInteger(v)&&v>=6&&v<=512))throw Error('Invalid template.')
+      ![.5,1,2,3,4].includes(z)||![w,h].every(v=>Number.isInteger(v)&&v>=6&&v<=512))throw Error('Invalid template.')
    validate(name,qty)
    const im=image({name,png});await im.decode()
    if(im.width!==w||im.height!==h)throw Error('Invalid template size.')
+   const bitmap=make('canvas');bitmap.width=w;bitmap.height=h
+   const cx=bitmap.getContext('2d');cx.drawImage(im,0,0)
+   checkSymbol(cx.getImageData(0,0,w,h))
    next.push({name,qty,png,w,h,z})
   }
   if(templates.length&&!confirm('Replace this list and review?'))return
-  templates=next;clear();select(0);note('List loaded. Choose the pages to check.')
+  templates=next;sampleList=false;clear();select(0);note('List loaded. Choose the pages to check.')
  })
 }
 function parsePages(){
@@ -269,12 +387,14 @@ async function patch(t,z){
  if(Math.min(buffer.width,buffer.height)<5)throw Error('Increase the scale for '+t.name)
  const ctx=buffer.getContext('2d')
  ctx.drawImage(im,0,0,buffer.width,buffer.height)
- return ctx.getImageData(0,0,buffer.width,buffer.height)
+ const data=ctx.getImageData(0,0,buffer.width,buffer.height)
+ checkSymbol(data)
+ return data
 }
 function match(template,target,threshold){
  return new Promise((resolve,reject)=>{
   if(job.aborted)return reject(Error('Scan cancelled.'))
-  const end=()=>job.removeEventListener('abort',cancel)
+  const end=()=>{job.removeEventListener('abort',cancel);engine.onmessage=engine.onerror=null}
   const cancel=()=>{engine.terminate();engine=null;reject(Error('Scan cancelled.'))}
   job.addEventListener('abort',cancel,{once:true})
   if(!engine)engine=new Worker('../match.js')
@@ -284,56 +404,93 @@ function match(template,target,threshold){
    resolve(data.output[1])
   }
   engine.onerror=()=>{end();engine.terminate();engine=null;reject(Error('Engine failed. Try a smaller page and reload.'))}
-  engine.postMessage({pages:[template,target],rect:[0,0,template.width,template.height],threshold},[target.data.buffer])
+  engine.postMessage({pages:[template,target],rect:[0,0,template.width,template.height],threshold})
  })
 }
-async function scan(){
+function thumbnail(page,x,y,size){
+ const buffer=make('canvas')
+ buffer.width=buffer.height=64
+ buffer.getContext('2d').drawImage(page,x-size/2,y-size/2,size,size,0,0,64,64)
+ return buffer.toDataURL('image/jpeg',.86)
+}
+async function scan(previous=null){
+ if(report){report.invalid=true;manual=false;list();paint()}
+ follow=false
  const pages=parsePages(),z=zoom(),threshold=$('threshold').valueAsNumber/100
- if(!(threshold>=.55&&threshold<=.99))throw Error('Use 55–99% similarity.')
- const items=templates.map(()=>[]),patches=await Promise.all(templates.map(t=>patch(t,z)))
+ if(!$('threshold').checkValidity()||!(threshold>=.74&&threshold<=.99))throw Error('Use 74–99% similarity.')
+ const first=previous?templates.length-1:0
+ const items=templates.map((_,i)=>previous?.items[i]||[])
+ const patches=await Promise.all(templates.slice(first).map(t=>patch(t,z)))
  const ctrl=new AbortController();job=ctrl.signal
  $('stop').hidden=false;$('stop').onclick=()=>ctrl.abort()
- let total=0
+ let total=items.reduce((n,g)=>n+g.length,0)
  try{
   for(const n of pages){
    if(job.aborted)throw Error('Scan cancelled.')
    const page=n===current()?view:await render(doc,n,z)
    const ctx=page.getContext('2d')
-   for(const [i,t] of patches.entries()){
-    note('Checking page '+n+' · '+templates[i].name+' …')
-    const rows=await match(t,ctx.getImageData(0,0,page.width,page.height),Math.min(threshold,Math.max(.74,threshold-.08)))
+   for(const [idx,t] of patches.entries()){
+    const i=idx+first
+    note('Page '+n+' ('+(pages.indexOf(n)+1)+'/'+pages.length+') · '+templates[i].name+' …')
+    const source=ctx.getImageData(0,0,page.width,page.height)
+    const rows=await match(t,source,Math.min(threshold,Math.max(.74,threshold-.08)))
     total+=rows.length
     if(total>5000)throw Error('Over 5,000 candidates. Reduce the range or increase similarity.')
     for(const [x,y,angle,scale,score] of rows){
-     items[i].push({pending:score<threshold,page:n,x:x/z,y:y/z,score,angle,scale,radius:Math.max(t.width,t.height)*scale*.68/z})
+     const mismatch=differs(t,source,x,y,angle,scale)
+     const pending=mismatch||score<threshold
+     const preview=pending?thumbnail(page,x,y,Math.max(t.width,t.height)*scale*1.2):null
+     items[i].push({preview,mismatch,pending,page:n,x:x/z,y:y/z,score,angle,scale,radius:Math.max(t.width,t.height)*scale*.68/z})
     }
    }
   }
   clear()
   for(const group of items)group.sort((a,b)=>Number(b.pending)-Number(a.pending)||a.page-b.page||b.score-a.score)
-  report={items,pages,z,threshold}
+  report={items,pages,z,threshold,range:$('range').value.trim()}
   const toCheck=items.findIndex(group=>group.some(r=>r.pending))
-  select(toCheck<0?0:toCheck)
-  note('Checked '+pages.length+' pages · '+total+' candidates. Green counts toward totals. Amber needs review. Click a row to locate it.')
+  select(previous?first:toCheck<0?0:toCheck)
+  totals()
  }finally{$('stop').hidden=true}
 }
-$('scan').onclick=()=>{if(discardReview())action(scan)}
-$('range').onchange=$('threshold').onchange=()=>{if(report)note('Settings changed. Shown results are from the previous scan.')}
+$('scan').onclick=()=>{if(discardReview())action(()=>scan())}
+function changed(){
+ follow=false;pin=null;manual=false;$('manual').classList.remove('on')
+ list();paint()
+ if(!doc)return
+ try{parsePages()}catch(e){return warn(e.message)}
+ if(!$('threshold').checkValidity()||!$('threshold').value)return warn('Use a whole percentage from 74 to 99.')
+ if(report&&!usable())return warn('Settings changed. Recheck pages to export, or restore the previous settings.')
+ note(usable()?'Previous results restored.':'Pages '+$('range').value+' selected.')
+}
+$('range').oninput=$('threshold').oninput=changed
+$('one').onclick=()=>{$('range').value=current();changed()}
+$('all').onclick=()=>{
+ if(doc.numPages>100)return warn('Select a range of up to 100 pages.')
+ $('range').value=doc.numPages===1?'1':'1-'+doc.numPages;changed()
+}
+$('restore').onclick=()=>action(async()=>{
+ if(!report)return
+ if(zoom()!==report.z)await go(current(),report.z)
+ $('range').value=report.range;$('threshold').value=Math.round(report.threshold*100)
+ report.invalid=false;changed()
+})
 const csvCell=v=>{
  let s=String(v)
  if(/^[\s]*[=+@-]/.test(s))s="'"+s
  return '"'+s.replaceAll('"','""')+'"'
 }
 $('csv').onclick=()=>{
+ if(!usable()||locked)return
  const lines=[['drawing','pages_scanned','threshold','symbol','expected_total','kept_total','status','page','x_pt','y_pt','similarity','rotation_ccw','scale']]
  for(const [i,t] of templates.entries()){
   const prefix=[$('filename').textContent,report.pages.join(' '),report.threshold,t.name,t.qty,kept(i).length]
   if(!report.items[i].length)lines.push([...prefix,'no_match','','','','','',''])
-  for(const r of report.items[i])lines.push([...prefix,r.pending?'pending_review':(r.removed?'excluded_':'kept_')+(r.manual?'manual':r.confirmed?'confirmed':'auto'),r.page,r.x.toFixed(2),r.y.toFixed(2),r.score??'',r.angle??'',r.scale??''])
+  for(const r of report.items[i])lines.push([...prefix,r.pending?(r.mismatch?'check_detail':'pending_review'):(r.removed?'excluded_':'kept_')+(r.manual?'manual':r.confirmed?'confirmed':'auto'),r.page,r.x.toFixed(2),r.y.toFixed(2),r.score??'',r.angle??'',r.scale??''])
  }
  download(new Blob(['\uFEFF'+lines.map(row=>row.map(csvCell).join(',')).join('\r\n')],{type:'text/csv'}),'symbol-audit.csv')
 }
 $('print').onclick=()=>{
+ if(!usable()||locked)return
  const area=$('report'),table=make('table')
  area.replaceChildren(make('h1','Symbol review · '+$('filename').textContent),make('p','Pages '+report.pages.join(', ')+' · Similarity '+Math.round(report.threshold*100)+'% · Candidate quantities require verification.'),table)
  const heading=table.createTHead().insertRow()
@@ -353,7 +510,7 @@ function sample(){
   const r=await fetch('./sample.pdf')
   if(!r.ok)throw Error('Could not load sample.')
   await openDoc(new Uint8Array(await r.arrayBuffer()),'Sample · Valve schedule.pdf',1)
-  templates=[]
+  templates=[];sampleList=true
   createTemplate('Actuated valve',9,[90,140,60,60])
   createTemplate('Circular marker',4,[330,140,60,60])
   createTemplate('Diamond',3,[330,290,60,60])
